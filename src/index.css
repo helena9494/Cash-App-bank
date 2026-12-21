@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  :root {
+    --pp-canvas: #F6F8F7;
+    --pp-surface: #FFFFFF;
+    --pp-surface-muted: #EFF3F1;
+    --pp-ink: #0A120E;
+    --pp-ink-secondary: #435249;
+    --pp-ink-muted: #6C7A72;
+    --pp-border: rgba(10, 18, 14, 0.09);
+    --pp-border-strong: rgba(10, 18, 14, 0.16);
+    --pp-green: #0B4D2B;
+    --pp-green-hover: #083B21;
+    --pp-green-soft: rgba(11, 77, 43, 0.08);
+    --pp-green-bright: #0E6B3B;
+    --pp-black: #0B0F0D;
+    --pp-danger: #B42318;
+    --pp-danger-soft: rgba(180, 35, 24, 0.08);
+    --pp-warn: #B45309;
+    --pp-warn-soft: rgba(180, 83, 9, 0.09);
+  }
+
+  * {
+    border-color: var(--pp-border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: var(--pp-ink);
+    background-color: var(--pp-canvas);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--pp-canvas);
+    color: var(--pp-ink);
+    overflow-x: hidden;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid #0E6B3B;
+    outline-offset: 2px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--pp-ink-muted);
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

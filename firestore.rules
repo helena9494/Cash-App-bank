@@ -1,0 +1,496 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email.lower() == 'marryni625@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email.lower() == 'marryni625@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWalletId(id) {
+      return id is string && id.size() == 12 && id.matches('^PP-[0-9]{4}-[0-9]{4}$');
+    }
+
+    function isValidUsername(u) {
+      return u is string && u.size() >= 3 && u.size() <= 20 && u.matches('^[a-zA-Z0-9_]+$');
+    }
+
+    function isValidUsernameLower(u) {
+      return u is string && u.size() >= 3 && u.size() <= 20 && u.matches('^[a-z0-9_]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAdminRecord(d) {
+      return d.keys().hasAll(['uid', 'email', 'name', 'grantedBy', 'grantedAt']) &&
+        d.keys().hasOnly(['uid', 'email', 'name', 'grantedBy', 'grantedAt']) &&
+        isValidId(d.uid) &&
+        d.email is string && d.email.size() >= 3 && d.email.size() <= 120 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 80 &&
+        d.grantedBy is string && d.grantedBy.size() >= 1 && d.grantedBy.size() <= 120 &&
+        d.grantedAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(d) {
+      return d.keys().hasAll(['walletId', 'uid', 'username', 'usernameLower', 'displayName', 'initials', 'avatarColor', 'isDemo', 'createdAt']) &&
+        d.keys().hasOnly(['walletId', 'uid', 'username', 'usernameLower', 'displayName', 'initials', 'avatarColor', 'isDemo', 'createdAt']) &&
+        isValidWalletId(d.walletId) &&
+        isValidId(d.uid) &&
+        isValidUsername(d.username) &&
+        isValidUsernameLower(d.usernameLower) &&
+        d.displayName is string && d.displayName.size() >= 2 && d.displayName.size() <= 60 &&
+        d.initials is string && d.initials.size() >= 1 && d.initials.size() <= 3 &&
+        d.avatarColor is string && d.avatarColor.size() >= 3 && d.avatarColor.size() <= 20 &&
+        d.isDemo is bool &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUsernameClaim(d) {
+      return d.keys().hasAll(['usernameLower', 'username', 'uid', 'walletId', 'createdAt']) &&
+        d.keys().hasOnly(['usernameLower', 'username', 'uid', 'walletId', 'createdAt']) &&
+        isValidUsernameLower(d.usernameLower) &&
+        isValidUsername(d.username) &&
+        isValidId(d.uid) &&
+        isValidWalletId(d.walletId) &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUserWallet(d) {
+      return d.keys().hasAll([
+        'uid', 'email', 'displayName', 'username', 'usernameLower', 'walletId',
+        'role', 'availableBalanceCents', 'frozenBalanceCents', 'status',
+        'freezeReason', 'currency', 'isDemo', 'notifyOnReceive',
+        'notifyOnSecurity', 'twoFactorEnabled', 'createdAt', 'updatedAt'
+      ]) &&
+      d.keys().hasOnly([
+        'uid', 'email', 'displayName', 'username', 'usernameLower', 'walletId',
+        'role', 'availableBalanceCents', 'frozenBalanceCents', 'status',
+        'freezeReason', 'currency', 'isDemo', 'notifyOnReceive',
+        'notifyOnSecurity', 'twoFactorEnabled', 'lastUnlockCodeId', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(d.uid) &&
+      d.email is string && d.email.size() >= 3 && d.email.size() <= 120 &&
+      d.displayName is string && d.displayName.size() >= 2 && d.displayName.size() <= 60 &&
+      isValidUsername(d.username) &&
+      isValidUsernameLower(d.usernameLower) &&
+      isValidWalletId(d.walletId) &&
+      (d.role == 'user' || d.role == 'admin') &&
+      d.availableBalanceCents is number && d.availableBalanceCents >= 0 &&
+      d.frozenBalanceCents is number && d.frozenBalanceCents >= 0 &&
+      (d.status == 'active' || d.status == 'frozen') &&
+      d.freezeReason is string && d.freezeReason.size() <= 240 &&
+      d.currency == 'USD' &&
+      d.isDemo is bool &&
+      d.notifyOnReceive is bool &&
+      d.notifyOnSecurity is bool &&
+      d.twoFactorEnabled is bool &&
+      (!('lastUnlockCodeId' in d) || (d.lastUnlockCodeId is string && d.lastUnlockCodeId.size() <= 128)) &&
+      d.createdAt is timestamp &&
+      d.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(d) {
+      return d.keys().hasAll([
+        'txId', 'type', 'status', 'amountCents', 'note',
+        'senderUid', 'senderUsername', 'senderDisplayName', 'senderWalletId',
+        'recipientUid', 'recipientUsername', 'recipientDisplayName', 'recipientWalletId',
+        'participants', 'failureReason', 'isDemo', 'createdAt'
+      ]) &&
+      d.keys().hasOnly([
+        'txId', 'type', 'status', 'amountCents', 'note',
+        'senderUid', 'senderUsername', 'senderDisplayName', 'senderWalletId',
+        'recipientUid', 'recipientUsername', 'recipientDisplayName', 'recipientWalletId',
+        'participants', 'failureReason', 'isDemo', 'createdAt'
+      ]) &&
+      isValidId(d.txId) &&
+      (d.type == 'transfer' || d.type == 'deposit' || d.type == 'withdrawal') &&
+      (d.status == 'completed' || d.status == 'pending' || d.status == 'failed') &&
+      d.amountCents is number && d.amountCents > 0 &&
+      d.note is string && d.note.size() <= 140 &&
+      d.senderUid is string && d.senderUid.size() >= 1 && d.senderUid.size() <= 128 &&
+      d.senderUsername is string && d.senderUsername.size() >= 1 && d.senderUsername.size() <= 24 &&
+      d.senderDisplayName is string && d.senderDisplayName.size() >= 1 && d.senderDisplayName.size() <= 60 &&
+      d.senderWalletId is string && d.senderWalletId.size() >= 1 && d.senderWalletId.size() <= 24 &&
+      d.recipientUid is string && d.recipientUid.size() >= 1 && d.recipientUid.size() <= 128 &&
+      d.recipientUsername is string && d.recipientUsername.size() >= 1 && d.recipientUsername.size() <= 24 &&
+      d.recipientDisplayName is string && d.recipientDisplayName.size() >= 1 && d.recipientDisplayName.size() <= 60 &&
+      d.recipientWalletId is string && d.recipientWalletId.size() >= 1 && d.recipientWalletId.size() <= 24 &&
+      d.participants is list && d.participants.size() >= 1 && d.participants.size() <= 2 && d.participants[0] is string &&
+      d.failureReason is string && d.failureReason.size() <= 200 &&
+      d.isDemo is bool &&
+      d.createdAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['notifId', 'recipientUid', 'title', 'body', 'category', 'read', 'relatedTxId', 'createdAt']) &&
+        d.keys().hasOnly(['notifId', 'recipientUid', 'title', 'body', 'category', 'read', 'relatedTxId', 'createdAt']) &&
+        isValidId(d.notifId) &&
+        d.recipientUid is string && d.recipientUid.size() >= 1 && d.recipientUid.size() <= 128 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 80 &&
+        d.body is string && d.body.size() >= 1 && d.body.size() <= 240 &&
+        (d.category == 'transfer' || d.category == 'security' || d.category == 'wallet' || d.category == 'system') &&
+        d.read is bool &&
+        d.relatedTxId is string && d.relatedTxId.size() <= 128 &&
+        d.createdAt is timestamp;
+    }
+
+    function isValidUnlockCode(d) {
+      return d.keys().hasAll([
+        'codeId', 'targetUid', 'targetUsername', 'targetWalletId', 'code', 'status',
+        'createdByUid', 'createdByEmail', 'verifiedByUid', 'verifiedByEmail',
+        'note', 'expiresAtMs', 'createdAt'
+      ]) &&
+      d.keys().hasOnly([
+        'codeId', 'targetUid', 'targetUsername', 'targetWalletId', 'code', 'status',
+        'createdByUid', 'createdByEmail', 'verifiedByUid', 'verifiedByEmail',
+        'note', 'expiresAtMs', 'createdAt'
+      ]) &&
+      isValidId(d.codeId) &&
+      d.targetUid is string && d.targetUid.size() >= 1 && d.targetUid.size() <= 128 &&
+      d.targetUsername is string && d.targetUsername.size() >= 1 && d.targetUsername.size() <= 24 &&
+      d.targetWalletId is string && d.targetWalletId.size() >= 1 && d.targetWalletId.size() <= 24 &&
+      d.code is string && d.code.size() == 6 && d.code.matches('^[0-9]{6}$') &&
+      (d.status == 'active' || d.status == 'used' || d.status == 'expired' || d.status == 'revoked') &&
+      d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+      d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 120 &&
+      d.verifiedByUid is string && d.verifiedByUid.size() <= 128 &&
+      d.verifiedByEmail is string && d.verifiedByEmail.size() <= 120 &&
+      d.note is string && d.note.size() <= 200 &&
+      d.expiresAtMs is number && d.expiresAtMs > 0 &&
+      d.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll([
+        'logId', 'actorUid', 'actorEmail', 'action',
+        'targetUid', 'targetUsername', 'targetWalletId', 'details', 'createdAt'
+      ]) &&
+      d.keys().hasOnly([
+        'logId', 'actorUid', 'actorEmail', 'action',
+        'targetUid', 'targetUsername', 'targetWalletId', 'details', 'createdAt'
+      ]) &&
+      isValidId(d.logId) &&
+      d.actorUid is string && d.actorUid.size() >= 1 && d.actorUid.size() <= 128 &&
+      d.actorEmail is string && d.actorEmail.size() >= 3 && d.actorEmail.size() <= 120 &&
+      (
+        d.action == 'wallet_freeze' ||
+        d.action == 'wallet_unfreeze' ||
+        d.action == 'wallet_deposit' ||
+        d.action == 'withdrawal_settled' ||
+        d.action == 'code_generated' ||
+        d.action == 'code_verified' ||
+        d.action == 'code_failed' ||
+        d.action == 'code_revoked' ||
+        d.action == 'admin_login'
+      ) &&
+      d.targetUid is string && d.targetUid.size() <= 128 &&
+      d.targetUsername is string && d.targetUsername.size() <= 24 &&
+      d.targetWalletId is string && d.targetWalletId.size() <= 24 &&
+      d.details is string && d.details.size() <= 320 &&
+      d.createdAt is timestamp;
+    }
+
+    function isValidSeedStatus(d) {
+      return d.keys().hasAll(['seeded', 'seededByUid', 'seededAt']) &&
+        d.keys().hasOnly(['seeded', 'seededByUid', 'seededAt']) &&
+        d.seeded is bool &&
+        d.seededByUid is string && d.seededByUid.size() >= 1 && d.seededByUid.size() <= 128 &&
+        d.seededAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{uid}
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminRecord(incoming()) &&
+        incoming().uid == uid &&
+        incoming().grantedAt == request.time &&
+        ((isBootstrappedAdmin() && uid == request.auth.uid) || isAdmin());
+      allow update: if isValidId(uid) && isValidAdminRecord(incoming()) &&
+        isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().grantedAt == existing().grantedAt;
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /directory/{walletId} — Public non-PII recipient lookup
+    // -------------------------------------------------------------------------
+    match /directory/{walletId} {
+      allow get: if isValidWalletId(walletId) && isVerified();
+      allow list: if isAdmin() || (isVerified() && resource.data.walletId >= 'PP-');
+      allow create: if isValidWalletId(walletId) && isValidDirectoryEntry(incoming()) &&
+        incoming().walletId == walletId &&
+        incoming().createdAt == request.time &&
+        (
+          (incoming().uid == request.auth.uid && incoming().isDemo == false && isVerified()) ||
+          isAdmin()
+        );
+      allow update: if isValidWalletId(walletId) && isValidDirectoryEntry(incoming()) && (
+        isAdmin() ||
+        (
+          isOwner(existing().uid) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials']) &&
+          incoming().uid == existing().uid &&
+          incoming().walletId == existing().walletId &&
+          incoming().createdAt == existing().createdAt
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /usernames/{usernameLower} — Unique handle reservation
+    // -------------------------------------------------------------------------
+    match /usernames/{usernameLower} {
+      allow get: if isValidUsernameLower(usernameLower) && isVerified();
+      allow list: if isAdmin();
+      allow create: if isValidUsernameLower(usernameLower) && isValidUsernameClaim(incoming()) &&
+        incoming().usernameLower == usernameLower &&
+        incoming().createdAt == request.time &&
+        ((isVerified() && incoming().uid == request.auth.uid) || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{uid} — Private wallet & PII (strictly owner or admin reads)
+    // -------------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidUserWallet(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(uid) &&
+            incoming().email == request.auth.token.email &&
+            incoming().role == 'user' &&
+            incoming().status == 'active' &&
+            incoming().frozenBalanceCents == 0 &&
+            incoming().availableBalanceCents == 0 &&
+            incoming().isDemo == false &&
+            incoming().freezeReason == ''
+          ) ||
+          isAdmin()
+        );
+      allow update: if isValidId(uid) && isValidUserWallet(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().walletId == existing().walletId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Exclusive Admin (marryni625@gmail.com) full wallet management (deposits, freeze, unfreeze, refunds)
+          isAdmin() ||
+          // Tier 2a: Owner profile & notification settings (cannot touch role, status, or balances)
+          (
+            isOwner(uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'notifyOnReceive', 'notifyOnSecurity', 'twoFactorEnabled', 'updatedAt'])
+          ) ||
+          // Tier 2b: Owner outgoing P2P transfer or withdrawal debit (STRICTLY BLOCKED if wallet is frozen)
+          (
+            isOwner(uid) &&
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().frozenBalanceCents == existing().frozenBalanceCents &&
+            incoming().availableBalanceCents < existing().availableBalanceCents &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['availableBalanceCents', 'updatedAt'])
+          ) ||
+          // Tier 2c: Signed-in sender crediting recipient wallet on P2P transfer
+          (
+            isVerified() &&
+            uid != request.auth.uid &&
+            incoming().status == existing().status &&
+            incoming().frozenBalanceCents == existing().frozenBalanceCents &&
+            incoming().availableBalanceCents > existing().availableBalanceCents &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['availableBalanceCents', 'updatedAt'])
+          ) ||
+          // Tier 2d: Owner unlocking own frozen wallet by atomically consuming an active admin-issued 6-digit code
+          (
+            isOwner(uid) &&
+            existing().status == 'frozen' &&
+            incoming().status == 'active' &&
+            incoming().availableBalanceCents == existing().availableBalanceCents + existing().frozenBalanceCents &&
+            incoming().frozenBalanceCents == 0 &&
+            incoming().freezeReason == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'availableBalanceCents', 'frozenBalanceCents', 'freezeReason', 'lastUnlockCodeId', 'updatedAt'
+            ]) &&
+            incoming().lastUnlockCodeId is string &&
+            incoming().lastUnlockCodeId.matches('^' + uid + '_[0-9]{6}$') &&
+            get(/databases/$(database)/documents/unlock_codes/$(incoming().lastUnlockCodeId)).data.status == 'active' &&
+            get(/databases/$(database)/documents/unlock_codes/$(incoming().lastUnlockCodeId)).data.targetUid == uid &&
+            get(/databases/$(database)/documents/unlock_codes/$(incoming().lastUnlockCodeId)).data.expiresAtMs > request.time.toMillis() &&
+            getAfter(/databases/$(database)/documents/unlock_codes/$(incoming().lastUnlockCodeId)).data.status == 'used'
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /transactions/{txId} — Immutable ledger
+    // -------------------------------------------------------------------------
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isVerified() && request.auth.uid in existing().participants));
+      allow list: if isAdmin() || (isVerified() && request.auth.uid in resource.data.participants);
+      allow create: if isValidId(txId) && isValidTransaction(incoming()) &&
+        incoming().txId == txId &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerified() &&
+            incoming().senderUid == request.auth.uid &&
+            request.auth.uid in incoming().participants
+          )
+        );
+      allow update: if isValidId(txId) && isValidTransaction(incoming()) && isAdmin() &&
+        incoming().txId == existing().txId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /notifications/{notifId} — User-scoped notifications
+    // -------------------------------------------------------------------------
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isAdmin() || (isVerified() && existing().recipientUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().notifId == notifId &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (isVerified() && incoming().category == 'transfer' && incoming().read == false) ||
+          (isVerified() && incoming().recipientUid == request.auth.uid)
+        );
+      allow update: if isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().notifId == existing().notifId &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            isVerified() &&
+            existing().recipientUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          )
+        );
+      allow delete: if isValidId(notifId) && (isAdmin() || (isVerified() && existing().recipientUid == request.auth.uid));
+    }
+
+    // -------------------------------------------------------------------------
+    // /unlock_codes/{codeId} — Temporary 6-digit authorization codes (admin creates/lists; owner can redeem exact code)
+    // -------------------------------------------------------------------------
+    match /unlock_codes/{codeId} {
+      allow get: if isValidId(codeId) && (
+        isAdmin() ||
+        (isVerified() && codeId.matches('^' + request.auth.uid + '_[0-9]{6}$'))
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(codeId) && isValidUnlockCode(incoming()) && isAdmin() &&
+        incoming().codeId == codeId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(codeId) && isValidUnlockCode(incoming()) &&
+        incoming().codeId == existing().codeId &&
+        incoming().code == existing().code &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status == 'active' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verifiedByUid', 'verifiedByEmail']) &&
+        (
+          isAdmin() ||
+          (
+            isVerified() &&
+            existing().targetUid == request.auth.uid &&
+            incoming().status == 'used' &&
+            incoming().verifiedByUid == request.auth.uid &&
+            existing().expiresAtMs > request.time.toMillis() &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'frozen' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /audit_logs/{logId} — Immutable append-only admin activity log
+    // -------------------------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) &&
+        incoming().logId == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerified() &&
+            incoming().targetUid == request.auth.uid &&
+            (incoming().action == 'code_verified' || incoming().action == 'wallet_unfreeze') &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'frozen' &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+          )
+        );
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /meta/{docId} — Sentinel docs (one-time demo seeding flag)
+    // -------------------------------------------------------------------------
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(docId) && isValidSeedStatus(incoming()) && isAdmin() &&
+        incoming().seededByUid == request.auth.uid &&
+        incoming().seededAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+  }
+}

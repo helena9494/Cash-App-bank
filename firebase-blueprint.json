@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized administrator registry record granting access to admin operations.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 80 },
+        "grantedBy": { "type": "string", "maxLength": 120 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "grantedBy", "grantedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Public non-PII recipient lookup record containing only username, display name, and wallet ID.",
+      "type": "object",
+      "properties": {
+        "walletId": { "type": "string", "maxLength": 20, "pattern": "^PP-[0-9]{4}-[0-9]{4}$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "avatarColor": { "type": "string", "maxLength": 20 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["walletId", "uid", "username", "usernameLower", "displayName", "initials", "avatarColor", "isDemo", "createdAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase username reservation mapped to a wallet owner UID and wallet ID.",
+      "type": "object",
+      "properties": {
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "walletId": { "type": "string", "maxLength": 20, "pattern": "^PP-[0-9]{4}-[0-9]{4}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["usernameLower", "username", "uid", "walletId", "createdAt"]
+    },
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Private user account profile and simulated wallet balance ledger (owner and admin read only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "walletId": { "type": "string", "maxLength": 20, "pattern": "^PP-[0-9]{4}-[0-9]{4}$" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "availableBalanceCents": { "type": "number" },
+        "frozenBalanceCents": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "frozen"] },
+        "freezeReason": { "type": "string", "maxLength": 240 },
+        "currency": { "type": "string", "enum": ["USD"] },
+        "isDemo": { "type": "boolean" },
+        "notifyOnReceive": { "type": "boolean" },
+        "notifyOnSecurity": { "type": "boolean" },
+        "twoFactorEnabled": { "type": "boolean" },
+        "lastUnlockCodeId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "username",
+        "usernameLower",
+        "walletId",
+        "role",
+        "availableBalanceCents",
+        "frozenBalanceCents",
+        "status",
+        "freezeReason",
+        "currency",
+        "isDemo",
+        "notifyOnReceive",
+        "notifyOnSecurity",
+        "twoFactorEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionRecord": {
+      "title": "TransactionRecord",
+      "description": "Immutable record of simulated wallet transfers, deposits, and withdrawals.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["transfer", "deposit", "withdrawal"] },
+        "status": { "type": "string", "enum": ["completed", "pending", "failed"] },
+        "amountCents": { "type": "number" },
+        "note": { "type": "string", "maxLength": 140 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderUsername": { "type": "string", "maxLength": 24 },
+        "senderDisplayName": { "type": "string", "maxLength": 60 },
+        "senderWalletId": { "type": "string", "maxLength": 24 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientUsername": { "type": "string", "maxLength": 24 },
+        "recipientDisplayName": { "type": "string", "maxLength": 60 },
+        "recipientWalletId": { "type": "string", "maxLength": 24 },
+        "participants": { "type": "array" },
+        "failureReason": { "type": "string", "maxLength": 200 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "txId",
+        "type",
+        "status",
+        "amountCents",
+        "note",
+        "senderUid",
+        "senderUsername",
+        "senderDisplayName",
+        "senderWalletId",
+        "recipientUid",
+        "recipientUsername",
+        "recipientDisplayName",
+        "recipientWalletId",
+        "participants",
+        "failureReason",
+        "isDemo",
+        "createdAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped notification alert for transfers, wallet status changes, and security updates.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 80 },
+        "body": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["transfer", "security", "wallet", "system"] },
+        "read": { "type": "boolean" },
+        "relatedTxId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "recipientUid", "title", "body", "category", "read", "relatedTxId", "createdAt"]
+    },
+    "UnlockCode": {
+      "title": "UnlockCode",
+      "description": "Admin-only temporary 6-digit authorization code for verifying wallet unlock actions in prototype.",
+      "type": "object",
+      "properties": {
+        "codeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 24 },
+        "targetWalletId": { "type": "string", "maxLength": 24 },
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[0-9]{6}$" },
+        "status": { "type": "string", "enum": ["active", "used", "expired", "revoked"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 120 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByEmail": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 200 },
+        "expiresAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "codeId",
+        "targetUid",
+        "targetUsername",
+        "targetWalletId",
+        "code",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "verifiedByUid",
+        "verifiedByEmail",
+        "note",
+        "expiresAtMs",
+        "createdAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only administrative activity and wallet security audit log.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "action": {
+          "type": "string",
+          "enum": [
+            "wallet_freeze",
+            "wallet_unfreeze",
+            "wallet_deposit",
+            "withdrawal_settled",
+            "code_generated",
+            "code_verified",
+            "code_failed",
+            "code_revoked",
+            "admin_login"
+          ]
+        },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetUsername": { "type": "string", "maxLength": 24 },
+        "targetWalletId": { "type": "string", "maxLength": 24 },
+        "details": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorEmail", "action", "targetUid", "targetUsername", "targetWalletId", "details", "createdAt"]
+    },
+    "SeedStatus": {
+      "title": "SeedStatus",
+      "description": "Sentinel document ensuring prototype demo directory seeding executes at most once.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededByUid": { "type": "string", "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededByUid", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin role registry documents."
+    },
+    "/directory/{walletId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Public non-PII user lookup directory for sending transfers by username or wallet ID."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Atomic unique username reservations."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "Private user account profiles and wallet balances."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/TransactionRecord" },
+      "description": "Immutable transfer, deposit, and withdrawal ledger records."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped notifications."
+    },
+    "/unlock_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/UnlockCode" },
+      "description": "Admin-only temporary 6-digit authorization codes for unlocking frozen wallets."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only admin activity logs."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedStatus" },
+      "description": "Metadata sentinel documents."
+    }
+  }
+}
