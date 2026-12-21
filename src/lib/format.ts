@@ -137,6 +137,10 @@ export function getFriendlyError(error: unknown, fallback = 'Something went wron
     if (error.message.includes('popup-blocked')) {
       return 'Pop-up was blocked by your browser. Allow pop-ups to sign in.';
     }
+    if (error.message.includes('auth/unauthorized-domain')) {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Sign-in is blocked because "${host}" is not listed under Authorized domains in Firebase Authentication settings.`;
+    }
     if (error.message.toLowerCase().includes('insufficient permissions')) {
       return 'Action denied by wallet security rules.';
     }
