@@ -17,7 +17,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('Cash App UI Error:', error);
+    console.error('ClearLedger UI Error:', error);
   }
 
   render() {
@@ -51,7 +51,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors"
           >
             <RotateCcw className="w-4 h-4" />
-            Reload Cash App
+            Reload ClearLedger
           </button>
         </div>
       </div>

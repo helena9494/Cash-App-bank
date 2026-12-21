@@ -70,7 +70,7 @@ export async function ensureBootstrappedAdminRecord(
       await setDoc(adminRef, {
         uid: user.uid,
         email,
-        name: (user.displayName || 'Cash App Admin').slice(0, 80),
+        name: (user.displayName || 'ClearLedger Admin').slice(0, 80),
         grantedBy: 'system_bootstrap',
         grantedAt: serverTimestamp(),
       });
@@ -85,7 +85,7 @@ export async function ensureBootstrappedAdminRecord(
         targetUid: user.uid,
         targetUsername: 'admin',
         targetWalletId: 'SYSTEM',
-        details: 'Administrator authenticated into the Cash App Admin Panel.',
+        details: 'Administrator authenticated into the ClearLedger Admin Panel.',
         createdAt: serverTimestamp(),
       });
     }
@@ -192,7 +192,7 @@ export async function registerUserWallet(params: {
       tx.set(notifRef, {
         notifId,
         recipientUid: user.uid,
-        title: 'Welcome to Cash App',
+        title: 'Welcome to ClearLedger',
         body: `Your wallet ${walletId} is active with a $0.00 balance. Share $${username} or ${walletId} to receive funds.`,
         category: 'system',
         read: false,
@@ -318,7 +318,7 @@ export async function sendMoney(params: {
         type: 'transfer',
         status,
         amountCents,
-        note: note || 'Cash App transfer',
+        note: note || 'ClearLedger transfer',
         senderUid: senderData.uid,
         senderUsername: senderData.username,
         senderDisplayName: senderData.displayName,

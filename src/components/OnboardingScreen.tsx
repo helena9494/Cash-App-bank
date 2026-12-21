@@ -94,7 +94,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
         >
           <p className="text-xs font-semibold text-[#0B4D2B] mb-2">Wallet setup</p>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#0A120E] mb-2">
-            Claim your Cash App handle
+            Claim your ClearLedger handle
           </h1>
           <p className="text-sm text-[#435249] leading-relaxed mb-6">
             Others can send you funds using your unique <span className="font-mono text-[#0A120E]">$username</span> or generated Wallet ID. New accounts start at <span className="font-semibold text-[#0A120E] tabular-nums">$0.00</span> until funded via transfer or verified deposit.
@@ -182,7 +182,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               disabled={submitting}
               className="w-full h-12 mt-2 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              {submitting ? 'Creating wallet…' : 'Create Cash App wallet'}
+              {submitting ? 'Creating wallet…' : 'Create ClearLedger wallet'}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

@@ -17,17 +17,15 @@ import {
   Copy,
   History,
   Home,
-  KeyRound,
   Lock,
   LogOut,
   Plus,
   QrCode,
+  RotateCcw,
   Search,
   Send,
   Settings,
-  ShieldCheck,
   Snowflake,
-  Unlock,
   User as UserIcon,
 } from 'lucide-react';
 import type {
@@ -48,15 +46,7 @@ import {
   MAX_NOTE_LENGTH,
   parseDollarInputToCents,
 } from '../lib/format';
-import {
-  lookupRecipient,
-  markAllNotificationsRead,
-  markNotificationRead,
-  recordFailedTransferAttempt,
-  sendMoney,
-  updateProfileSettings,
-  userVerifyCodeAndUnlock,
-} from '../lib/pocketpayService';
+import { createLocalRecipient } from '../lib/localWalletStore';
 import { BrandMark } from './BrandMark';
 import {
   CashMoveModal,
@@ -70,9 +60,26 @@ interface UserDashboardProps {
   transactions: TransactionRecord[];
   notifications: NotificationItem[];
   contacts: DirectoryEntry[];
-  isAdmin: boolean;
-  onSwitchToAdmin: () => void;
-  onSignOut: () => void;
+  onDeposit: (params: { amountCents: number; sourceLabel: string; note?: string }) => void;
+  onWithdraw: (params: { amountCents: number; destination: string }) => void;
+  onSend: (params: { recipient: DirectoryEntry; amountCents: number; note: string }) => void;
+  onFailedAttempt: (params: {
+    recipientLabel: string;
+    recipientWalletId: string;
+    amountCents: number;
+    note: string;
+    reason: string;
+  }) => void;
+  onUpdateSettings: (params: {
+    displayName: string;
+    notifyOnReceive: boolean;
+    notifyOnSecurity: boolean;
+    twoFactorEnabled: boolean;
+  }) => void;
+  onMarkNotificationRead: (notifId: string) => void;
+  onMarkAllRead: () => void;
+  onResetLocalWallet: () => void;
+  onExitToLanding: () => void;
   onToast: (message: string) => void;
 }
 
@@ -89,9 +96,15 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   transactions,
   notifications,
   contacts,
-  isAdmin,
-  onSwitchToAdmin,
-  onSignOut,
+  onDeposit,
+  onWithdraw,
+  onSend,
+  onFailedAttempt,
+  onUpdateSettings,
+  onMarkNotificationRead,
+  onMarkAllRead,
+  onResetLocalWallet,
+  onExitToLanding,
   onToast,
 }) => {
   const [activeTab, setActiveTab] = useState<UserTab>('overview');
@@ -103,12 +116,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   // Send Money state
   const [recipientQuery, setRecipientQuery] = useState('');
   const [selectedRecipient, setSelectedRecipient] = useState<DirectoryEntry | null>(null);
-  const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [amountInput, setAmountInput] = useState('50.00');
   const [noteInput, setNoteInput] = useState('');
   const [confirmStep, setConfirmStep] = useState(false);
-  const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
   // Activity filter state
@@ -124,11 +135,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
   const [notifySecurityDraft, setNotifySecurityDraft] = useState(wallet.notifyOnSecurity);
   const [twoFactorDraft, setTwoFactorDraft] = useState(wallet.twoFactorEnabled);
   const [savingSettings, setSavingSettings] = useState(false);
-
-  // Unlock funds with admin-generated 6-digit code
-  const [unlockCodeInput, setUnlockCodeInput] = useState('');
-  const [unlocking, setUnlocking] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   React.useEffect(() => {
     setDisplayNameDraft(wallet.displayName);
@@ -209,38 +215,39 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
   };
 
-  const handleLookup = async (e?: React.FormEvent) => {
+  const handleLookup = (e?: React.FormEvent) => {
     e?.preventDefault();
     setLookupError(null);
     setSendError(null);
-    if (!recipientQuery.trim()) {
-      setLookupError('Enter a $username or Wallet ID (PP-XXXX-XXXX).');
-      return;
-    }
-    setLookupBusy(true);
     try {
-      const found = await lookupRecipient(recipientQuery);
-      if (!found) {
+      const candidate = createLocalRecipient(recipientQuery);
+      if (candidate.walletId === wallet.walletId || candidate.usernameLower === wallet.usernameLower) {
         setSelectedRecipient(null);
-        setLookupError('No Cash App wallet matched that username or Wallet ID.');
-      } else if (found.uid === wallet.uid) {
-        setSelectedRecipient(null);
-        setLookupError('That is your own wallet. Choose another recipient.');
-      } else {
-        setSelectedRecipient(found);
+        setLookupError('That is your own local wallet. Enter another recipient handle.');
+        return;
       }
+      setSelectedRecipient(candidate);
     } catch (err) {
+      setSelectedRecipient(null);
       setLookupError(getFriendlyError(err));
-    } finally {
-      setLookupBusy(false);
     }
   };
 
   const handleReviewSend = (e: React.FormEvent) => {
     e.preventDefault();
     setSendError(null);
-    if (!selectedRecipient) {
-      setSendError('Select or look up a recipient first.');
+    let recipient = selectedRecipient;
+    if (!recipient && recipientQuery.trim()) {
+      try {
+        recipient = createLocalRecipient(recipientQuery);
+        setSelectedRecipient(recipient);
+      } catch (err) {
+        setSendError(getFriendlyError(err));
+        return;
+      }
+    }
+    if (!recipient) {
+      setSendError('Enter a recipient $username or Wallet ID first.');
       return;
     }
     const cents = parseDollarInputToCents(amountInput);
@@ -250,10 +257,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     }
     if (isFrozen) {
       setSendError('Your wallet is frozen. Outgoing transfers are paused.');
-      void recordFailedTransferAttempt({
-        sender: wallet,
-        recipientLabel: `$${selectedRecipient.username}`,
-        recipientWalletId: selectedRecipient.walletId,
+      onFailedAttempt({
+        recipientLabel: `$${recipient.username}`,
+        recipientWalletId: recipient.walletId,
         amountCents: cents,
         note: noteInput,
         reason: 'Wallet is currently frozen',
@@ -261,11 +267,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       return;
     }
     if (cents > wallet.availableBalanceCents) {
-      setSendError('Insufficient available balance for this transfer.');
-      void recordFailedTransferAttempt({
-        sender: wallet,
-        recipientLabel: `$${selectedRecipient.username}`,
-        recipientWalletId: selectedRecipient.walletId,
+      setSendError('Insufficient available balance for this transfer. Add simulated funds first.');
+      onFailedAttempt({
+        recipientLabel: `$${recipient.username}`,
+        recipientWalletId: recipient.walletId,
         amountCents: cents,
         note: noteInput,
         reason: 'Insufficient available balance',
@@ -275,15 +280,13 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
     setConfirmStep(true);
   };
 
-  const handleConfirmSend = async () => {
+  const handleConfirmSend = () => {
     if (!selectedRecipient) return;
     const cents = parseDollarInputToCents(amountInput);
     if (!cents) return;
-    setSending(true);
     setSendError(null);
     try {
-      const result = await sendMoney({
-        sender: wallet,
+      onSend({
         recipient: selectedRecipient,
         amountCents: cents,
         note: noteInput,
@@ -291,63 +294,31 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       setConfirmStep(false);
       setNoteInput('');
       setAmountInput('50.00');
-      onToast(
-        result.status === 'pending'
-          ? `Pending transfer of ${formatCurrency(cents)} to $${selectedRecipient.username}`
-          : `Sent ${formatCurrency(cents)} to $${selectedRecipient.username}`,
-      );
+      onToast(`Sent ${formatCurrency(cents)} to $${selectedRecipient.username} (simulated)`);
       setSelectedRecipient(null);
       setRecipientQuery('');
       setActiveTab('activity');
     } catch (err) {
       setSendError(getFriendlyError(err));
       setConfirmStep(false);
-    } finally {
-      setSending(false);
     }
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
+  const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
     try {
-      await updateProfileSettings({
-        uid: wallet.uid,
-        walletId: wallet.walletId,
+      onUpdateSettings({
         displayName: displayNameDraft,
         notifyOnReceive: notifyReceiveDraft,
         notifyOnSecurity: notifySecurityDraft,
         twoFactorEnabled: twoFactorDraft,
       });
-      onToast('Profile preferences saved');
+      onToast('Local preferences saved');
     } catch (err) {
       onToast(getFriendlyError(err));
     } finally {
       setSavingSettings(false);
-    }
-  };
-
-  const handleUnlockFunds = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setUnlockError(null);
-    const cleaned = unlockCodeInput.replace(/\D/g, '').slice(0, 6);
-    if (cleaned.length !== 6) {
-      setUnlockError('Enter the 6-digit authorization code issued by your administrator.');
-      return;
-    }
-    setUnlocking(true);
-    try {
-      const restoredCents = await userVerifyCodeAndUnlock({
-        user: wallet,
-        userEmail: wallet.email,
-        codeInput: cleaned,
-      });
-      setUnlockCodeInput('');
-      onToast(`Unlocked ${formatCurrency(restoredCents)} — your funds are now available`);
-    } catch (err) {
-      setUnlockError(getFriendlyError(err));
-    } finally {
-      setUnlocking(false);
     }
   };
 
@@ -468,17 +439,6 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={onSwitchToAdmin}
-              className="px-3.5 py-2 rounded-xl bg-[#0B0F0D] text-white text-xs font-semibold hover:bg-[#0B4D2B] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Admin console</span>
-              <span className="sm:hidden">Admin</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setActiveTab('send')}
@@ -490,8 +450,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
           </button>
           <button
             type="button"
-            onClick={onSignOut}
-            aria-label="Sign out"
+            onClick={onExitToLanding}
+            aria-label="Back to landing page"
+            title="Back to landing page"
             className="w-9 h-9 rounded-xl flex items-center justify-center text-[#435249] hover:bg-[#EFF3F1] hover:text-[#0A120E] transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
@@ -500,91 +461,27 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
       </header>
 
       <main className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 lg:pt-8">
-        {/* Frozen Wallet Alert + Unlock Code Column */}
+        {/* Frozen Wallet Notice */}
         {isFrozen && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             role="alert"
-            className="mb-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+            className="mb-6 rounded-2xl bg-[#B42318] text-white p-5 sm:p-6 flex items-start gap-3.5"
           >
-            <div className="lg:col-span-7 rounded-2xl bg-[#B42318] text-white p-5 sm:p-6 flex flex-col justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <Snowflake className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-base font-bold tracking-tight">Wallet status: Frozen</h2>
-                  <p className="text-sm text-white/90 mt-0.5 leading-relaxed">
-                    Outgoing transfers and withdrawals are paused. Reason: {wallet.freezeReason || 'Administrative review'}. Frozen balance:{' '}
-                    <span className="font-mono font-semibold tabular-nums">
-                      {formatCurrency(wallet.frozenBalanceCents)}
-                    </span>
-                    . Cash App never charges fees to unlock funds.
-                  </p>
-                </div>
-              </div>
-              {isAdmin && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={onSwitchToAdmin}
-                    className="px-4 py-2 rounded-xl bg-white text-[#B42318] text-xs font-bold hover:bg-white/90 transition-colors whitespace-nowrap"
-                  >
-                    Open admin unlock center
-                  </button>
-                </div>
-              )}
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Snowflake className="w-5 h-5" />
             </div>
-
-            <form
-              onSubmit={(e) => void handleUnlockFunds(e)}
-              className="lg:col-span-5 rounded-2xl bg-white border border-black/[0.09] p-5 sm:p-6 flex flex-col justify-between gap-3 shadow-sm"
-            >
-              <div>
-                <div className="flex items-center gap-2 text-[#0B4D2B] mb-1">
-                  <KeyRound className="w-4 h-4 shrink-0" />
-                  <h3 className="text-sm font-bold text-[#0A120E]">Unlock funds</h3>
-                </div>
-                <p className="text-xs text-[#6C7A72] leading-relaxed">
-                  Enter the 6-digit code generated by your administrator to unlock{' '}
-                  <span className="font-mono font-semibold text-[#0A120E] tabular-nums">
-                    {formatCurrency(wallet.frozenBalanceCents)}
-                  </span>
-                  .
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <input
-                  id="pp-user-unlock-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  value={unlockCodeInput}
-                  onChange={(e) => {
-                    setUnlockCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6));
-                    setUnlockError(null);
-                  }}
-                  placeholder="000000"
-                  aria-label="6-digit unlock authorization code"
-                  className="flex-1 h-11 px-3 rounded-xl bg-[#F6F8F7] border border-black/[0.12] text-center text-lg font-bold font-mono tracking-[0.26em] text-[#0A120E] focus:bg-white focus:border-[#0B4D2B] outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={unlocking || unlockCodeInput.length !== 6}
-                  className="h-11 px-4 rounded-xl bg-[#0B4D2B] text-white text-xs font-semibold hover:bg-[#083B21] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-                >
-                  <Unlock className="w-3.5 h-3.5" />
-                  {unlocking ? 'Unlocking…' : 'Unlock'}
-                </button>
-              </div>
-
-              {unlockError && (
-                <p className="text-xs font-medium text-[#B42318]">{unlockError}</p>
-              )}
-            </form>
+            <div>
+              <h2 className="text-base font-bold tracking-tight">Wallet status: Frozen</h2>
+              <p className="text-sm text-white/90 mt-0.5 leading-relaxed">
+                Outgoing transfers and withdrawals are paused. Reason: {wallet.freezeReason || 'Local hold'}. Frozen balance:{' '}
+                <span className="font-mono font-semibold tabular-nums">
+                  {formatCurrency(wallet.frozenBalanceCents)}
+                </span>
+                . ClearLedger never charges fees to unlock funds.
+              </p>
+            </div>
           </motion.div>
         )}
 
@@ -825,7 +722,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                 <div className="px-6 py-12 text-center">
                   <p className="text-sm font-semibold text-[#0A120E]">No transactions yet</p>
                   <p className="text-xs text-[#6C7A72] mt-1 mb-4">
-                    Send funds to another registered Cash App user or share your Wallet ID to receive money.
+                    Send funds to another registered ClearLedger user or share your Wallet ID to receive money.
                   </p>
                   <button
                     type="button"
@@ -893,10 +790,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   </div>
                   <button
                     type="submit"
-                    disabled={lookupBusy}
-                    className="h-11 px-4 rounded-xl bg-[#0B0F0D] text-white text-xs font-semibold hover:bg-[#0B4D2B] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                    className="h-11 px-4 rounded-xl bg-[#0B0F0D] text-white text-xs font-semibold hover:bg-[#0B4D2B] transition-colors whitespace-nowrap shrink-0"
                   >
-                    {lookupBusy ? 'Finding…' : 'Look up'}
+                    Select
                   </button>
                 </div>
                 {lookupError && (
@@ -1061,7 +957,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </div>
                     <div className="flex justify-between">
                       <span className="text-[#6C7A72]">Note</span>
-                      <span className="text-[#0A120E]">{noteInput || 'Cash App transfer'}</span>
+                      <span className="text-[#0A120E]">{noteInput || 'ClearLedger transfer'}</span>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1074,11 +970,10 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleConfirmSend()}
-                      disabled={sending}
-                      className="h-12 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors disabled:opacity-60"
+                      onClick={handleConfirmSend}
+                      className="h-12 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors"
                     >
-                      {sending ? 'Sending…' : 'Confirm & send'}
+                      Confirm &amp; send
                     </button>
                   </div>
                 </div>
@@ -1089,7 +984,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
             <section className="lg:col-span-5 bg-white border border-black/[0.08] rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center justify-center">
               <p className="text-xs font-semibold text-[#0B4D2B] mb-2">Receive money</p>
               <h2 className="text-lg font-bold text-[#0A120E] tracking-tight mb-5">
-                Your Cash App code
+                Your ClearLedger code
               </h2>
               <WalletQrPattern seed={`${wallet.walletId}:${wallet.username}`} />
               <p className="mt-5 text-xl font-bold font-mono text-[#0B4D2B]">${wallet.username}</p>
@@ -1205,8 +1100,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const ids = notifications.filter((n) => !n.read).map((n) => n.notifId);
-                      void markAllNotificationsRead(ids);
+                      onMarkAllRead();
                       onToast('All notifications marked as read');
                     }}
                     className="text-xs font-semibold text-[#0B4D2B] hover:underline whitespace-nowrap"
@@ -1221,7 +1115,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
               <div className="px-6 py-14 text-center">
                 <p className="text-sm font-semibold text-[#0A120E]">You are all caught up</p>
                 <p className="text-xs text-[#6C7A72] mt-1">
-                  Transfer receipts and wallet security alerts will appear here.
+                  Transfer receipts and wallet alerts will appear here.
                 </p>
               </div>
             ) : (
@@ -1231,7 +1125,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                     key={n.notifId}
                     type="button"
                     onClick={() => {
-                      if (!n.read) void markNotificationRead(n.notifId);
+                      if (!n.read) onMarkNotificationRead(n.notifId);
                     }}
                     className={`w-full px-5 sm:px-6 py-4 text-left flex items-start justify-between gap-4 hover:bg-[#F6F8F7] transition-colors ${
                       !n.read ? 'bg-[#0B4D2B]/[0.03]' : ''
@@ -1295,31 +1189,27 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[#6C7A72]">Role</dt>
-                  <dd className="font-medium capitalize text-[#0A120E]">
-                    {isAdmin ? 'Administrator' : wallet.role}
-                  </dd>
+                  <dt className="text-[#6C7A72]">Storage</dt>
+                  <dd className="font-medium text-[#0A120E]">Local browser only</dd>
                 </div>
               </dl>
 
               <div className="mt-6 pt-5 border-t border-black/[0.07] flex flex-col gap-2.5">
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={onSwitchToAdmin}
-                    className="w-full h-11 rounded-xl bg-[#0B0F0D] text-white text-sm font-semibold hover:bg-[#0B4D2B] transition-colors flex items-center justify-center gap-2"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    Switch to Admin Console
-                  </button>
-                )}
                 <button
                   type="button"
-                  onClick={onSignOut}
+                  onClick={onResetLocalWallet}
+                  className="w-full h-11 rounded-xl bg-[#B42318]/[0.08] text-[#B42318] text-sm font-semibold hover:bg-[#B42318]/[0.14] transition-colors flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Reset local wallet ($0.00)
+                </button>
+                <button
+                  type="button"
+                  onClick={onExitToLanding}
                   className="w-full h-11 rounded-xl bg-[#EFF3F1] text-[#0A120E] text-sm font-semibold hover:bg-[#E1E8E4] transition-colors flex items-center justify-center gap-2"
                 >
                   <LogOut className="w-4 h-4" />
-                  Sign out
+                  Back to landing page
                 </button>
               </div>
             </section>
@@ -1436,6 +1326,8 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
         mode={cashModal ?? 'deposit'}
         onClose={() => setCashModal(null)}
         wallet={wallet}
+        onDeposit={onDeposit}
+        onWithdraw={onWithdraw}
         onSuccess={onToast}
       />
       <TransactionDetailModal

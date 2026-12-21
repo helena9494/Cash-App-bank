@@ -745,7 +745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {filteredUsers.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-12 px-6 text-center text-xs text-[#6C7A72]">
-                          No registered wallets match your filter. Real users appear here as soon as they create a Cash App account.
+                          No registered wallets match your filter. Real users appear here as soon as they create a ClearLedger account.
                         </td>
                       </tr>
                     ) : (
@@ -991,7 +991,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="p-4 rounded-2xl bg-[#0B0F0D] text-white text-xs leading-relaxed flex items-start gap-3">
                 <Lock className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
                 <p className="text-white/90">
-                  <strong className="text-white">Security notice:</strong> Only the authorized administrator (<span className="font-mono">marryni625@gmail.com</span>) can generate temporary 6-digit unlock codes. Share the code with the user so they can unlock their frozen funds directly from their dashboard, or verify it here. Cash App never charges fees to unlock funds.
+                  <strong className="text-white">Security notice:</strong> Only the authorized administrator (<span className="font-mono">marryni625@gmail.com</span>) can generate temporary 6-digit unlock codes. Share the code with the user so they can unlock their frozen funds directly from their dashboard, or verify it here. ClearLedger never charges fees to unlock funds.
                 </p>
               </div>
 
@@ -1424,13 +1424,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         subtitle={
           depositTarget
             ? `${depositTarget.displayName} ($${depositTarget.username}) · ${depositTarget.walletId}`
-            : 'Select a registered Cash App wallet'
+            : 'Select a registered ClearLedger wallet'
         }
       >
         {users.length === 0 ? (
           <div className="space-y-4">
             <p className="text-sm text-[#435249] leading-relaxed">
-              No registered user wallets exist yet. As soon as a user creates a Cash App account, they will appear here so you can add funds to their balance.
+              No registered user wallets exist yet. As soon as a user creates a ClearLedger account, they will appear here so you can add funds to their balance.
             </p>
             <button
               type="button"

@@ -8,7 +8,6 @@ import {
   getFriendlyError,
   parseDollarInputToCents,
 } from '../lib/format';
-import { requestWithdrawal } from '../lib/pocketpayService';
 
 interface ModalShellProps {
   open: boolean;
@@ -131,7 +130,7 @@ export const ReceiveModal: React.FC<{
       open={open}
       onClose={onClose}
       title="Receive money"
-      subtitle="Share your username or Wallet ID to receive funds into your Cash App account."
+      subtitle="Share your username or Wallet ID to receive funds into your ClearLedger account."
     >
       <div className="flex flex-col items-center text-center py-2">
         <WalletQrPattern seed={`${wallet.walletId}:${wallet.username}`} />
@@ -181,27 +180,19 @@ export const CashMoveModal: React.FC<{
   mode: 'deposit' | 'withdraw';
   onClose: () => void;
   wallet: UserWallet;
+  onDeposit: (params: { amountCents: number; sourceLabel: string; note?: string }) => void;
+  onWithdraw: (params: { amountCents: number; destination: string }) => void;
   onSuccess: (message: string) => void;
-}> = ({ open, mode, onClose, wallet, onSuccess }) => {
+}> = ({ open, mode, onClose, wallet, onDeposit, onWithdraw, onSuccess }) => {
   const [amount, setAmount] = useState('50');
+  const [sourceLabel, setSourceLabel] = useState('Simulated Deposit');
+  const [note, setNote] = useState('');
   const [destination, setDestination] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const isWithdraw = mode === 'withdraw';
 
-  const copyId = async () => {
-    try {
-      await navigator.clipboard.writeText(wallet.walletId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Ignored
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     const cents = parseDollarInputToCents(amount);
@@ -209,20 +200,29 @@ export const CashMoveModal: React.FC<{
       setError('Enter a valid amount greater than $0.00.');
       return;
     }
-    if (!destination.trim()) {
-      setError('Enter your payout destination label (for example, bank name and last 4 digits).');
-      return;
-    }
-    setSubmitting(true);
+
     try {
-      await requestWithdrawal({ wallet, amountCents: cents, destination });
-      onSuccess(`Withdrawal request for ${formatCurrency(cents)} submitted.`);
-      setDestination('');
-      onClose();
+      if (isWithdraw) {
+        if (!destination.trim()) {
+          setError('Enter your payout destination label (for example, Checking ending in 4821).');
+          return;
+        }
+        onWithdraw({ amountCents: cents, destination });
+        onSuccess(`Withdrew ${formatCurrency(cents)} (simulated).`);
+        setDestination('');
+        onClose();
+      } else {
+        onDeposit({
+          amountCents: cents,
+          sourceLabel: sourceLabel.trim() || 'Simulated Deposit',
+          note: note.trim(),
+        });
+        onSuccess(`Added ${formatCurrency(cents)} to your local wallet.`);
+        setNote('');
+        onClose();
+      }
     } catch (err) {
       setError(getFriendlyError(err));
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -231,26 +231,96 @@ export const CashMoveModal: React.FC<{
       <ModalShell
         open={open}
         onClose={onClose}
-        title="Add funds"
-        subtitle="Deposits must be verified and posted—self-credited funds are disabled."
+        title="Add simulated funds"
+        subtitle="Adds a local-only simulated balance entry to this browser."
       >
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-[#F6F8F7] border border-black/[0.06] flex items-start gap-3">
-            <Landmark className="w-5 h-5 text-[#0B4D2B] shrink-0 mt-0.5" />
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="p-3.5 rounded-2xl bg-[#F6F8F7] border border-black/[0.06] flex items-start gap-2.5">
+            <Landmark className="w-4 h-4 text-[#0B4D2B] shrink-0 mt-0.5" />
             <p className="text-xs text-[#435249] leading-relaxed">
-              To fund your Cash App wallet, share your Wallet ID or <span className="font-mono text-[#0A120E]">${wallet.username}</span> with another Cash App member or with your account administrator. Direct card/ACH linking requires connecting a live payment provider (such as Stripe Treasury or Plaid).
+              This is a simulated balance for testing layouts and transfers locally. No real money is moved.
             </p>
           </div>
 
+          <div>
+            <label htmlFor="pp-deposit-amt" className="block text-xs font-semibold text-[#0A120E] mb-1.5">
+              Amount (USD)
+            </label>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-[#6C7A72]">
+                $
+              </span>
+              <input
+                id="pp-deposit-amt"
+                type="text"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full h-14 pl-10 pr-4 rounded-2xl bg-[#F6F8F7] border border-black/[0.1] text-2xl font-bold font-mono tabular-nums text-[#0A120E] focus:bg-white focus:border-[#0B4D2B] outline-none"
+              />
+            </div>
+            <div className="grid grid-cols-4 gap-2 mt-2.5">
+              {['25', '100', '250', '1000'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setAmount(preset)}
+                  className={`h-9 rounded-xl text-xs font-semibold font-mono tabular-nums transition-colors ${
+                    amount === preset
+                      ? 'bg-[#0B0F0D] text-white'
+                      : 'bg-[#EFF3F1] text-[#0A120E] hover:bg-[#E1E8E4]'
+                  }`}
+                >
+                  +${preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="pp-deposit-source" className="block text-xs font-semibold text-[#0A120E] mb-1.5">
+              Source label
+            </label>
+            <input
+              id="pp-deposit-source"
+              type="text"
+              maxLength={60}
+              value={sourceLabel}
+              onChange={(e) => setSourceLabel(e.target.value)}
+              placeholder="e.g. Simulated Deposit"
+              className="w-full h-11 px-3.5 rounded-xl bg-[#F6F8F7] border border-black/[0.1] text-sm text-[#0A120E] focus:bg-white focus:border-[#0B4D2B] outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="pp-deposit-note" className="block text-xs font-semibold text-[#0A120E] mb-1.5">
+              Note (optional)
+            </label>
+            <input
+              id="pp-deposit-note"
+              type="text"
+              maxLength={140}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Reference note"
+              className="w-full h-11 px-3.5 rounded-xl bg-[#F6F8F7] border border-black/[0.1] text-sm text-[#0A120E] focus:bg-white focus:border-[#0B4D2B] outline-none"
+            />
+          </div>
+
+          {error && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-[#B42318]/[0.08] text-[#B42318] text-xs font-medium">
+              {error}
+            </div>
+          )}
+
           <button
-            type="button"
-            onClick={() => void copyId()}
-            className="w-full px-4 py-3.5 rounded-xl bg-[#0B0F0D] text-white text-sm font-semibold hover:bg-[#0B4D2B] transition-colors flex items-center justify-center gap-2"
+            type="submit"
+            className="w-full h-12 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors flex items-center justify-center gap-2"
           >
-            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {copied ? 'Copied Wallet ID' : `Copy ${wallet.walletId}`}
+            <Check className="w-4 h-4" />
+            Add simulated funds
           </button>
-        </div>
+        </form>
       </ModalShell>
     );
   }
@@ -269,7 +339,7 @@ export const CashMoveModal: React.FC<{
         </div>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="pp-cash-amt" className="block text-xs font-semibold text-[#0A120E] mb-1.5">
             Amount (USD)
@@ -305,7 +375,7 @@ export const CashMoveModal: React.FC<{
             className="w-full h-11 px-3.5 rounded-xl bg-[#F6F8F7] border border-black/[0.1] text-sm text-[#0A120E] focus:bg-white focus:border-[#0B4D2B] outline-none"
           />
           <p className="text-[11px] text-[#6C7A72] mt-1.5">
-            Do not enter full bank account or routing numbers here. Requests stay pending until settled by the administrator.
+            Do not enter real bank account or routing numbers. This logs a simulated payout locally.
           </p>
         </div>
 
@@ -317,11 +387,11 @@ export const CashMoveModal: React.FC<{
 
         <button
           type="submit"
-          disabled={submitting || wallet.status === 'frozen'}
+          disabled={wallet.status === 'frozen'}
           className="w-full h-12 rounded-xl bg-[#0B4D2B] text-white text-sm font-semibold hover:bg-[#083B21] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ArrowUpRight className="w-4 h-4" />
-          {submitting ? 'Submitting…' : 'Submit withdrawal request'}
+          Record withdrawal
         </button>
       </form>
     </ModalShell>

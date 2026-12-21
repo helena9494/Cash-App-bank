@@ -21,17 +21,25 @@ export const BrandMark: React.FC<BrandMarkProps> = ({ tone = 'dark', size = 'md'
           fill="none"
           aria-hidden="true"
         >
-          <path
-            d="M12 3v18M16.5 7.5c0-1.657-2.015-3-4.5-3s-4.5 1.343-4.5 3 2.015 3 4.5 3 4.5 1.343 4.5 3-2.015 3-4.5 3-4.5-1.343-4.5-3"
+          <rect
+            x="4"
+            y="5"
+            width="16"
+            height="14"
+            rx="3"
             stroke="currentColor"
-            strokeWidth="2.4"
+            strokeWidth="2.2"
+          />
+          <path
+            d="M4 10h16M9 14.5h4"
+            stroke="currentColor"
+            strokeWidth="2.2"
             strokeLinecap="round"
-            strokeLinejoin="round"
           />
         </svg>
       </span>
       <span className={`${textClass} ${wordmark} font-bold tracking-[-0.03em]`}>
-        Cash App
+        ClearLedger
       </span>
     </span>
   );
